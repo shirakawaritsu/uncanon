@@ -1,0 +1,22 @@
+{
+  "cases_root": "~/Documents/uncanon/cases",
+  "default_privacy": "L2",
+  "allow_l2_external_workers": false,
+  "ignored_doctor_recommendations": [],
+  "workers": {
+    "fast": {
+      "type": "codex_exec",
+      "command": "codex",
+      "model": "default",
+      "reasoning_effort": "medium",
+      "timeout_sec": 180
+    },
+    "deep": {
+      "type": "codex_exec",
+      "command": "codex",
+      "model": "default",
+      "reasoning_effort": "high",
+      "timeout_sec": 600
+    }
+  }
+}

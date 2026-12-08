@@ -1,0 +1,95 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "UncanonWorkerResult",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "role",
+    "summary",
+    "baseline_zero",
+    "candidates",
+    "adversarial_pair_test",
+    "critic_findings",
+    "open_unknowns"
+  ],
+  "properties": {
+    "role": {
+      "type": "string",
+      "enum": ["diverge", "baseline", "critic"]
+    },
+    "summary": {
+      "type": "string"
+    },
+    "baseline_zero": {
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "required": ["mechanism", "why_strong", "expected_break_point"],
+      "properties": {
+        "mechanism": { "type": "string" },
+        "why_strong": { "type": "string" },
+        "expected_break_point": { "type": "string" }
+      }
+    },
+    "candidates": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "kind",
+          "shifted_premise_or_constraint",
+          "mechanism",
+          "distinct_prediction",
+          "failure_condition"
+        ],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": ["in_frame", "off_frame"]
+          },
+          "shifted_premise_or_constraint": { "type": "string" },
+          "mechanism": { "type": "string" },
+          "distinct_prediction": { "type": "string" },
+          "failure_condition": { "type": "string" }
+        }
+      }
+    },
+    "adversarial_pair_test": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "ruler_sanity_check",
+        "case_breaking_baseline_zero",
+        "case_breaking_candidate",
+        "cheapest_procedure"
+      ],
+      "properties": {
+        "ruler_sanity_check": { "type": "string" },
+        "case_breaking_baseline_zero": { "type": "string" },
+        "case_breaking_candidate": { "type": "string" },
+        "cheapest_procedure": { "type": "string" }
+      }
+    },
+    "critic_findings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "failure_condition",
+          "real_world_evidence_or_needs_measurement",
+          "cheapest_verification"
+        ],
+        "properties": {
+          "failure_condition": { "type": "string" },
+          "real_world_evidence_or_needs_measurement": { "type": "string" },
+          "cheapest_verification": { "type": "string" }
+        }
+      }
+    },
+    "open_unknowns": {
+      "type": "array",
+      "items": { "type": "string" }
+    }
+  }
+}

@@ -1,0 +1,79 @@
+{
+  "skill_name": "uncanon",
+  "optional_clis": [
+    {
+      "id": "codex",
+      "command": "codex",
+      "only_recommend_if_worker_type": "codex_exec",
+      "purpose": "Optional clean-room worker CLI (alternatively configure 'openai_compatible_api' or 'cli_exec' in config.local.json)",
+      "install_hint": "npm install -g @openai/codex (or volta install @openai/codex)",
+      "fallback": "Solo mode (built-in subagents), openai_compatible_api / cli_exec worker, or manual `kit.py prompt`."
+    },
+    {
+      "id": "gh",
+      "command": "gh",
+      "purpose": "Search OSS repos/issues for Baseline 0 & real-world failure modes (`gh search issues`), and distribute skills (`gh skill`)",
+      "install_hint": "Install GitHub CLI (https://cli.github.com/): e.g., winget install --id GitHub.cli / brew install gh",
+      "fallback": "Built-in web search."
+    }
+  ],
+  "recommended_mcps": [
+    {
+      "id": "openalex",
+      "match_keywords": ["openalex", "scientific-literature"],
+      "purpose": "Prior-art & academic paper search plus reference verification",
+      "url": "https://mcp.openalex.org/mcp",
+      "fallback": "Built-in web search (or Antigravity Scientific Literature plugin)."
+    },
+    {
+      "id": "context7",
+      "match_keywords": ["context7"],
+      "purpose": "Up-to-date library/SDK docs lookup for Baseline 0 verification",
+      "url": "https://mcp.context7.com/mcp",
+      "fallback": "Official documentation via web search."
+    }
+  ],
+  "harness_integrations": {
+    "antigravity": {
+      "skills_config": "~/.gemini/config/skills.json",
+      "skills_default_dir": "~/.gemini/config/skills",
+      "mcp_config": "~/.gemini/config/mcp_config.json",
+      "plugins_dir": "~/.gemini/config/plugins",
+      "recommended_literature": "Official 'Scientific Literature' plugin from Agent Marketplace (`antigravity-plugins-official/plugin/scientific-literature`), or OpenAlex MCP (`https://mcp.openalex.org/mcp`).",
+      "mcp_install_hints": {
+        "openalex": "Install official 'Scientific Literature' plugin in Antigravity Plugins Manager, or add https://mcp.openalex.org/mcp to ~/.gemini/config/mcp_config.json",
+        "context7": "Add Context7 MCP server to ~/.gemini/config/mcp_config.json"
+      }
+    },
+    "codex": {
+      "skills_default_dir": "~/.agents/skills",
+      "mcp_config": "~/.codex/config.toml",
+      "openalex_mcp_cmd": "codex mcp add openalex --url https://mcp.openalex.org/mcp && codex mcp login openalex",
+      "mcp_install_hints": {
+        "openalex": "codex mcp add openalex --url https://mcp.openalex.org/mcp ; codex mcp login openalex",
+        "context7": "codex mcp add context7 --url https://mcp.context7.com/mcp"
+      }
+    },
+    "claude-code": {
+      "skills_default_dir": "~/.claude/skills",
+      "mcp_config": "~/.claude.json",
+      "openalex_mcp_cmd": "claude mcp add --transport http openalex https://mcp.openalex.org/mcp",
+      "mcp_install_hints": {
+        "openalex": "claude mcp add --transport http openalex https://mcp.openalex.org/mcp",
+        "context7": "claude mcp add --transport http context7 https://mcp.context7.com/mcp"
+      }
+    },
+    "opencode": {
+      "skills_default_dir": "~/.agents/skills",
+      "mcp_config": "~/.config/opencode/opencode.jsonc",
+      "openalex_mcp_cmd": "opencode mcp add openalex --global --url https://mcp.openalex.org/mcp",
+      "mcp_install_hints": {
+        "openalex": "opencode mcp add openalex --global --url https://mcp.openalex.org/mcp",
+        "context7": "opencode mcp add context7 --global --url https://mcp.context7.com/mcp"
+      }
+    },
+    "dsh": {
+      "skills_default_dir": "~/.agents/skills"
+    }
+  }
+}

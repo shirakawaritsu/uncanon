@@ -1,0 +1,46 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "UncanonBrief",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "case_id",
+    "privacy_level",
+    "scene",
+    "raw_request",
+    "clean_problem_statement",
+    "goal",
+    "specified_how",
+    "target_environment",
+    "known_constraints",
+    "operational_constraint_to_shift"
+  ],
+  "properties": {
+    "case_id": { "type": "string", "minLength": 1 },
+    "privacy_level": { "type": "string", "enum": ["L1", "L2", "L3"] },
+    "scene": { "type": "string", "enum": ["A", "B", "C", "D"] },
+    "raw_request": {
+      "type": "string",
+      "description": "Exact user prompt in its original language without translation or summarization."
+    },
+    "clean_problem_statement": {
+      "type": "string",
+      "description": "Implementation-free problem description (inputs, outputs, budget, observed failure; no class or library names)."
+    },
+    "goal": { "type": "string" },
+    "specified_how": { "type": "string" },
+    "target_environment": { "type": "string" },
+    "known_constraints": {
+      "type": "array",
+      "items": { "type": "string" }
+    },
+    "operational_constraint_to_shift": {
+      "type": ["string", "null"]
+    },
+    "observed_anomalies": {
+      "type": "array",
+      "items": { "type": "string" },
+      "description": "Optional implementation-free unexpected real-world test observations fed into Round-2 divergence runs (no source filenames, function names, or already-fixed bugs)."
+    }
+  }
+}
