@@ -36,7 +36,7 @@ npx skills add shirakawaritsu/uncanon
 
 ## 実戦例 / Case Studies
 
-- **via0（OpticalLink Gen-5 光学転送エンジンの高速化）**
+- **via0（Gen-5 光学転送エンジンの高速化）**
   - デモ：https://via0.lolipop-now.app/
   - リポジトリ：https://github.com/shirakawaritsu/via0
   - サーバー不要・外部通信 0 B で PC 画面の光からスマートフォンへファイルを送る Web アプリの開発中、WebAssembly 受信処理の 60fps 予算（16.67 ms）を破るボトルネック突破のために `uncanon` を自作・投入しました。
