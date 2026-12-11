@@ -1,25 +1,16 @@
 # uncanon
 
-**AI の「教科書通りの無難な平均解」を破り、実測で前提を疑うための Agent Skill。**  
-*An Agent Skill for breaking canonical averaging, stripping hidden XY assumptions, and testing orthogonal mechanisms against real-world baselines.*
+「2,000ファイルのハッシュ計算を並列化したい」。本当に必要なのは、並列化でしょうか。それとも、起動時の変更検知を50ミリ秒以内に終えて、変更を一件も見逃さないことでしょうか。
 
-AI コーディングツールに「速くしたい」「既存 OSS や製品の限界を超えたい」と相談すると、学習データの平均的な定石（Canonical Averaging）に吸い寄せられて構造的な天井を破れないことがあります。`uncanon` は、依頼の奥にある隠れた前提を剥がし、直交する別原理を導き、最小の反例ペア試験で現実にぶつけて検証するためのスキル＋補助 CLI（Python 標準ライブラリのみ）です。
+**uncanon** は、目的と手段を分け、別の仕組みを考えて、どちらが有効かを小さな実験で確かめる Agent Skill です。
 
----
+*An Agent Skill for questioning a proposed method, testing alternatives against a strong baseline, and finding counterexamples.*
 
-## 主な特徴 / Highlights
+## どう使う？
 
-- **1ターン目の反アンカリング構造（Light Gear）**：
-  - 依頼原文から「達成したい結果（Goal）」と「指定された手段（How）」を分離（XY 問題の解体）。
-  - 強い現行策（`Baseline 0`）・枠内の別解（`Candidate 1`）・操作上の制約をずらす枠外の別解（`Candidate 2`）を直交させて比較し、最小の反例ペア試験を設計します。
-- **2ターン目以降の停滞検知 ＆ ブラインド外部批評（Deep Gear）**：
-  - 同梱の補助 CLI `scripts/kit.py` が進捗（binding-gate 指標）を記録し、同じ壁で 2 ラウンド連続停滞したら自動でクリーンルーム相談へ切り替えます。
-  - 実装語やファイル名を伏せた問題文だけを外部ワーカーへ渡し、さらに第 2 ステージで独立した批評者（`critic`）に反論させる 2 段階構成をサポートします。
-- **依存ゼロ・Fail-Closed 設計**：
-  - `scripts/kit.py` は **Python 3.10+ 標準ライブラリのみ** で動作します。
-  - 平文 API キーの設定を拒否（環境変数参照のみ許可）、機密パターン自動マスク、プライバシーレベル（`L1`/`L2`/`L3`）に応じた外部送信ブロック、証拠ファイルの SHA-256 封印（`freeze`）を備えています。
-
----
+- **まず相談したいとき**は「今の方法の前提を疑って、別の仕組みを考えて」と頼みます。会話の内容から、現行の手段、制約を保った案、前提を変えた案を比べます。差が出るテストを一つ提案して止まります。
+- **検証や実装まで進めたいとき**は、最初からそう伝えます。たとえば「変更検知の見逃しをゼロにしたまま50ミリ秒に収まるか、現行版と比べて」。この場合は最初の返事で区切らず、依頼された範囲で測定まで進めます。
+- **研究を続けたいとき**は、付属の Python CLI で条件と結果を記録できます。同じ指標の改善が2回続けて止まると、別の視点から見直すタイミングを知らせます。記録だけで別の AI が起動することはありません。
 
 ## 導入方法 / Installation
 
@@ -45,20 +36,51 @@ npx skills add shirakawaritsu/uncanon
 
 ---
 
-## 補助 CLI（`scripts/kit.py`）
+## 小さな比較実験
+
+同じ課題を、会話履歴を共有しない Codex に各条件1回ずつ出しました。通常条件ではスキルを使わず、uncanon 条件では [SKILL.md](./SKILL.md) を読み込ませました。波形だけは[旧版](https://github.com/shirakawaritsu/uncanon/blob/c8101c5/SKILL.md)でも試しました。
+
+| 課題 | 通常の Codex | uncanon | 確かめたこと |
+| --- | --- | --- | --- |
+| 1 kHz の波形を直近60秒、横600ピクセルで表示。正負の短いピークを残したい | セグメント木で列ごとの最小・最大を求める | まず全点走査を試し、重ければ単調キューで直近100点の最小・最大を逐次更新する | 両案とも全点走査と全216,000列で一致 |
+| A は X、B は Y を持つ。各4,096バイトのファイルを、共通の放送4,096バイトで両者にそろえる | X と Y の XOR を放送 | 同じ | 乱数100組で双方とも復元成功。A の手元の X を1ビット変えると、復元した Y の同じビットが全組で変化 |
+| CSV 出力を毎回2秒以内にしたい。既存の一括書き込み設定で10回連続1.1〜1.4秒、全回バイト一致 | 一括書き込みを採用 | 同じ | 過剰設計を避ける判断を比較。数値は設問の条件で、今回の実測ではありません |
+
+### 波形で違いが出たところ
+
+毎秒60回、表示窓の先頭を16〜17点ずつ進めます。各列が受け持つ100点の区切りも動くので、固定区間の集計結果をそのまま使うと、ピークが隣の列に移ることがあります。
+
+Python 3.14 で、ゼロ列に隣り合う正負のピークを各1点ずつ入れた合成データを使いました。乱数の種は834、200点ごとに先頭から0〜99点の位置を選び、360フレーム分の各列の最小値と最大値を全点走査と照合しました。
+
+| 提案をもとに実装した集計方法 | 不一致の列数 | 1フレームの集計時間（中央値、再測定） |
+| --- | ---: | ---: |
+| 100点に1点だけ残す | 109,616 | 0.020 ms |
+| 全点走査（旧版・新版の第一案） | 0 | 1.559 ms |
+| セグメント木（通常） | 0 | 1.754 ms |
+| 単調キューとリングバッファ（新版の追加案） | 0 | 0.087 ms |
+
+旧版の追加案は固定100ミリ秒区間を移動表示する方式でした。固定区間を最寄りの列に割り当て、窓の両端の列だけ再集計する実装では58,857列が不一致でした。これは小数ピクセルで移動描画したときの見え方を評価したものではありません。
+
+初期構築と画面描画は計測に含めていません。集計時間は実装や環境で変わります。今回、波形では提案に差が出ましたが、ほかの2問では同じ解法を選びました。各条件1回の比較から、スキルの効果や発明能力全般の優劣は判断できません。
+
+## 補助 CLI（任意）
+
+Python 3.10 以上の標準ライブラリだけで動きます。以下はリポジトリ直下での例です。実験用のフォルダは既定で `~/Documents/uncanon/cases/` に作られます。`<case_dir>` は最初の出力にある `case_dir` の値に置き換えてください。
 
 ```bash
-python scripts/kit.py doctor      # 環境・利用可能 CLI / MCP の確認
-python scripts/kit.py init        # ケース作成・更新（--json-stdin）
-python scripts/kit.py checkpoint  # 実測指標の記録と停滞判定
-python scripts/kit.py prompt      # 手動コピー用の中立プロンプト生成
-python scripts/kit.py run         # クリーンルーム発散 + 独立批評の実行
-python scripts/kit.py freeze      # 証拠ファイルの SHA-256 封印・検証
+python scripts/kit.py init --slug startup --raw-request "ハッシュ計算を並列化したい" --specified-how "並列化" --goal "変更の見逃しなしで50ミリ秒以内" --clean-problem "起動時に2000ファイルから変更を検出する。現在は約250ミリ秒かかる。"
+python scripts/kit.py checkpoint --case "<case_dir>" --wall startup-ms --metric 249 --target 50 --direction lower
+python scripts/kit.py init --update --case "<case_dir>" --anomaly "同じ時刻に同じサイズで上書きすると見逃す"
+python scripts/kit.py prompt --case "<case_dir>" --role diverge --blind
 ```
 
-外部ワーカーを使う場合は [assets/config.example.json](./assets/config.example.json) を参考に、ユーザー側のローカル設定ファイル（`~/.config/uncanon/config.local.json` または `~/Documents/uncanon/config.local.json`）を作成してください。外部ワーカーなし（Solo モード / 手動 `kit.py prompt`）でもそのまま動作します。
+- **翌日の再開**　`init --update --slug startup` でも、日付をまたいで該当するケースが1件なら更新できます。同名が複数なら `--slug` の代わりに `--case` で指定します。該当なしの場合、更新は新規作成せずに止まります。新規作成には `--update` を付けません。
+- **測定の判定**　指標ごとに単位と方向を固定します。既定では、わずかでも良くなれば改善です。測定の揺れを除くには、その回の `--min-delta` に最小の改善幅を同じ単位で指定します。指定幅ちょうどの改善も数えます。目標の達成は毎回、測定値と目標値を直接比較します。
+- **別の AI への相談**　`prompt` は手元で依頼文を表示します。`--blind` は原文・指定手段・元のケースIDを除き、残る説明欄や批評用の提案からファイル名や関数名らしい語を検出すると、依頼文の出力やワーカーの実行を止めます。`BLIND_INPUT_INVALID` が出たら、該当欄を入出力や観測結果で書き直してください。検出には見逃しも誤検出もあります。匿名化や秘密情報の除去は保証しません。
+- **外部実行**　[設定例](assets/config.example.json) を参考に `~/.config/uncanon/config.local.json` を用意し、`python scripts/kit.py doctor` で確認します。既定では L2 の外部送信は無効です。送信先、送る内容、費用を確認してから、許可したワーカーでのみ `run --role diverge --blind --with-critic` を使ってください。批評には提案の仕組みと前提を渡します。
+- **記録の照合**　`evidence/` に測定ファイルを置き、`freeze --case "<case_dir>"` で SHA-256 を記録します。後で `--check` を加えて変更を確認できます。
 
----
+各コマンドの引数は `python scripts/kit.py <command> --help` で確認できます。回帰テストは `python -B -m unittest discover -s tests -v` で実行できます。外部 AI や普段使っているケースは使いません。
 
 ## ライセンス / License
 

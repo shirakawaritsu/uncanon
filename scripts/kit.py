@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
+from decimal import Decimal
 import errno
 import hashlib
 import json
@@ -35,7 +36,7 @@ from typing import Any
 
 SKILL_DIR = Path(__file__).resolve().parent.parent
 ASSETS_DIR = SKILL_DIR / "assets"
-KIT_VERSION = "1.10.0"
+KIT_VERSION = "1.11.0"
 CHECKPOINT_STATE_FILE = "checkpoint_state.json"
 DEFAULT_MAX_AUTO_CONSULTS = 6
 VALID_DIRECTIONS = {"lower", "higher"}
@@ -55,7 +56,7 @@ SECRET_PATTERNS = (
 )
 
 CODE_FILE_LEAK_RE = re.compile(
-    r"(?<![A-Za-z0-9_.\-])([A-Za-z0-9_\-]+\.(?:rs|py|ts|tsx|js|jsx|mjs|cjs|c|cc|cpp|h|hpp|go|java|kt|swift|cs|rb|php|cu|wgsl|glsl|wasm))(?![A-Za-z0-9_])",
+    r"(?<![A-Za-z0-9_.\-])([A-Za-z0-9_\-]+(?:\.[A-Za-z0-9_\-]+)*\.(?:rs|py|ts|tsx|js|jsx|mjs|cjs|c|cc|cpp|h|hpp|go|java|kt|swift|cs|rb|php|cu|wgsl|glsl|wasm))(?![A-Za-z0-9_])",
     re.IGNORECASE,
 )
 BENIGN_DOTTED_ENV_NAMES = {
@@ -457,6 +458,7 @@ def _build_worker_prompt(
             + "Do NOT assume any undisclosed software architecture, OSS name, or library names.\n"
             f"Write all descriptive text in {response_language}.\n"
             "Do NOT treat your own confidence as evidence; respect physical/information lower bounds.\n\n"
+            "In mechanism descriptions use plain terms without file names, function calls or internal identifiers.\n"
             f"Blind Clean Brief JSON:\n{json.dumps(worker_brief, ensure_ascii=False, indent=2)}\n\n"
         )
     else:
@@ -498,6 +500,7 @@ def _build_worker_prompt(
             "such as measurement physics, comms/coding, control, compilers, or DB—and if used, state which implicit source assumption "
             "breaks first in the target environment). Do NOT claim post-hoc recovery of destroyed/saturated information.\n"
             + in_frame_step
+            + "Keep an additional alternative only if a distinct observation would favor it. Do not pad the list.\n"
             + "3. Construct a ruthless cheap `baseline_zero` LAST to test whether your candidates are actually needed, "
             "while noting separately if an immature candidate bypasses `baseline_zero`'s structural/asymptotic ceiling.\n"
             "4. Propose `adversarial_pair_test` as a Differential Test: include a ruler & net-budget sanity check "
@@ -1001,13 +1004,15 @@ def _update_case_md_brief(case_md_path: Path, brief: dict[str, Any], new_target_
     case_md_path.write_text(updated_text, encoding="utf-8", newline="\n")
 
 
-def _detect_blind_hygiene_warnings(brief: dict[str, Any]) -> list[str]:
+def _detect_blind_hygiene_warnings(
+    brief: dict[str, Any], proposals: list[dict[str, str]] | None = None
+) -> list[str]:
     """Non-destructively flag source filenames or code identifiers in clean-room fields."""
     warnings: list[str] = []
 
     def _scan_text(label: str, text: str) -> None:
-        s = (text or "").strip()
-        if not s or s.startswith("TODO:"):
+        s = str(text or "").strip()
+        if not s:
             return
         hits: list[str] = []
         for m in CODE_FILE_LEAK_RE.finditer(s):
@@ -1020,6 +1025,10 @@ def _detect_blind_hygiene_warnings(brief: dict[str, Any]) -> list[str]:
                 hits.append(tok)
         for m in SNAKE_OR_CALL_IDENT_RE.finditer(s):
             tok = m.group(1)
+            # A platform name is a constraint. A source file such as
+            # x86_64.cpp is still caught by the file check above.
+            if tok == "x86_64":
+                continue
             if tok not in hits:
                 hits.append(tok)
         if hits:
@@ -1028,13 +1037,34 @@ def _detect_blind_hygiene_warnings(brief: dict[str, Any]) -> list[str]:
                 "rewrite in black-box I/O terms before running --blind."
             )
 
-    _scan_text("clean_problem_statement", str(brief.get("clean_problem_statement") or ""))
-    anom_list = brief.get("observed_anomalies")
-    if isinstance(anom_list, list):
-        for idx, item in enumerate(anom_list):
-            if isinstance(item, str):
-                _scan_text(f"observed_anomalies[{idx}]", item)
+    # Only scan content that actually survives blind preparation. Generated
+    # labels such as candidate_1_off_frame are not user-provided identifiers.
+    for field in ("clean_problem_statement", "goal", "target_environment", "operational_constraint_to_shift"):
+        _scan_text(field, brief.get(field) or "")
+    for field in ("known_constraints", "observed_anomalies"):
+        items = brief.get(field)
+        if not isinstance(items, list):
+            continue
+        for idx, text in enumerate(items):
+            _scan_text(f"{field}[{idx}]", text)
+    for idx, proposal in enumerate(proposals or []):
+        for field in ("mechanism_only", "shifted_constraint"):
+            _scan_text(f"proposals[{idx}].{field}", proposal.get(field, ""))
     return warnings
+
+
+def _blind_input_error(brief: dict[str, Any], proposals: list[dict[str, str]]) -> dict[str, Any] | None:
+    warnings = _detect_blind_hygiene_warnings(brief, proposals)
+    if not warnings:
+        return None
+    return {
+        "ok": False,
+        "error_code": "BLIND_INPUT_INVALID",
+        "message": "Implementation identifiers detected in blind input.",
+        "blind_hygiene_warnings": warnings,
+        "next_step": "Rewrite flagged brief fields with init --update --case <dir>. "
+                     "For flagged proposals, regenerate the source job in black-box terms.",
+    }
 
 
 def _is_verified_local_worker(raw_wcfg: dict[str, Any]) -> bool:
@@ -1289,8 +1319,8 @@ def _build_run_guidance(
             f"Test the single cheapest discriminating mechanism first and log each round's binding-gate metric via `{cp_cmd}` "
             "(or pass `--all-passed` when all gates pass). Keep iterating locally while the binding metric improves; "
             "if checkpoint returns `consult_auto` (2-round stagnation on the same wall) or a mechanism is rejected before trying a new one, "
-            "record eliminated approaches + measured metrics via `kit.py init --update` (zero code identifiers) and re-run "
-            f"`kit.py run --case \"{case_dir}\" --role diverge --blind --with-critic` autonomously using ONLY ready_workers ({workers_hint})."
+            f'record eliminated approaches + measured metrics via `kit.py init --update --case "{case_dir}"` (zero code identifiers) and re-run '
+            f"`kit.py run --case \"{case_dir}\" --role diverge --blind --with-critic` within user authorization using ONLY ready_workers ({workers_hint})."
             f"{pair_hint}{ask_suffix}"
         )
     return (
@@ -1313,7 +1343,7 @@ def _build_init_guidance(
     _, last_pair = _inspect_case_job_history(case_dir)
     pair_hint = f" Vary pairs/roles from last run ({last_pair}) per worker notes." if (last_pair and len(ready_workers) >= 2) else ""
     hygiene_prefix = (
-        "First rewrite code identifiers flagged in blind_hygiene_warnings into black-box terms via `kit.py init --update`, then "
+        f'First rewrite identifiers flagged in blind_hygiene_warnings via `kit.py init --update --case "{case_dir}"`, then '
         if hygiene_warnings
         else ""
     )
@@ -1331,18 +1361,18 @@ def _build_init_guidance(
                 f"Round-2 anomalies recorded. Upon 2-round stagnation on the same wall (or before costly/subjective rewrites), STOP solo loops; "
                 f"{hygiene_prefix}"
                 f'run `python scripts/kit.py run --case "{case_dir}" --role diverge --blind --with-critic '
-                f"--tier <auto-tier> --critic-tier <auto-critic-tier>` using ONLY auto-allowed ready_workers "
+                f"--tier <auto-tier> --critic-tier <auto-critic-tier>` within user authorization using ONLY ready_workers "
                 f"({workers_hint}).{pair_hint}{ask_suffix}"
             )
         if external_allowed and manual_or_ask_workers:
             return (
                 f"Round-2 anomalies recorded. All ready workers require explicit user confirmation ({ask_hint}); "
-                f"STOP solo loops, {hygiene_prefix}ask the user in 1 line before running `kit.py run`, or use a clean-context subagent / "
+                f"STOP solo loops, {hygiene_prefix}ask the user in 1 line before running `kit.py run`, or use an authorized clean-context subagent / "
                 f'`python scripts/kit.py prompt --case "{case_dir}" --role diverge --blind`.'
             )
         return (
             f"Round-2 anomalies recorded (external workers unavailable or blocked for privacy={privacy}). "
-            f"STOP solo in-context edit loops; {hygiene_prefix}delegate Round-2 divergence + critique to a "
+            f"STOP solo in-context edit loops; {hygiene_prefix}only if authorized, delegate Round-2 divergence + critique to a "
             "clean-context subagent given only clean_problem_statement + observed_anomalies, "
             f'or run `python scripts/kit.py prompt --case "{case_dir}" --role diverge --blind`.'
         )
@@ -1353,18 +1383,18 @@ def _build_init_guidance(
             "Before costly/subjective rewrites—or if the same metric/wall stalls for 2 consecutive rounds—STOP solo loops, "
             "update clean_problem/anomalies (including eliminated approaches + measured metrics, zero file/function names), and run "
             f'`python scripts/kit.py run --case "{case_dir}" --role diverge --blind --with-critic '
-            f"--tier <auto-tier> --critic-tier <auto-critic-tier>` using ONLY auto-allowed ready_workers "
+            f"--tier <auto-tier> --critic-tier <auto-critic-tier>` within user authorization using ONLY ready_workers "
             f"({workers_hint}).{pair_hint}{ask_suffix}"
         )
     if external_allowed and manual_or_ask_workers:
         return (
             f"If a fast objective benchmark (<=5 min/run) exists, test Baseline 0, log binding metrics via {cp_hint}, and iterate while metrics clearly improve; "
             f"if stalled for 2 consecutive rounds (or before costly rewrites), ask the user in 1 line before running manual_or_ask_workers ({ask_hint}), "
-            f'or use a clean-context subagent / `python scripts/kit.py prompt --case "{case_dir}" --role diverge --blind`.'
+            f'or use an authorized clean-context subagent / `python scripts/kit.py prompt --case "{case_dir}" --role diverge --blind`.'
         )
     return (
         f"If a fast objective benchmark (<=5 min/run) exists, test Baseline 0, log binding metrics via {cp_hint}, and iterate while metrics clearly improve; "
-        "if stalled for 2 consecutive rounds (or before costly rewrites), avoid blind trial-and-error and use a clean-context subagent "
+        "if stalled for 2 consecutive rounds (or before costly rewrites), avoid blind trial-and-error and use an authorized clean-context subagent "
         f'or `python scripts/kit.py prompt --case "{case_dir}" --role diverge --blind`.'
     )
 
@@ -1409,7 +1439,10 @@ def cmd_init(args: argparse.Namespace) -> int:
         return ""
 
     slug = _pick_str(args.slug, "slug")
-    if not slug or not SLUG_RE.match(slug):
+    if args.case is not None and (not args.case.strip() or not args.update or slug):
+        return _err("INVALID_ARGS", "--case selects an existing case for --update only.",
+                    "Use init --update --case <dir> without a slug.")
+    if not args.case and not SLUG_RE.fullmatch(slug):
         return _err(
             "INVALID_SLUG",
             f"Invalid or missing slug '{slug}'. Use lowercase letters, digits, and single hyphens (2-48 chars).",
@@ -1418,7 +1451,9 @@ def cmd_init(args: argparse.Namespace) -> int:
         )
 
     title_val = _pick_str(args.title, "title")
-    raw_req_in = _pick_str(args.raw_request, "raw_request")
+    raw_req_in = args.raw_request if args.raw_request.strip() else stdin_data.get("raw_request", "")
+    if not raw_req_in.strip():
+        raw_req_in = ""
     clean_prob_in = _pick_str(args.clean_problem, "clean_problem", "clean_problem_statement")
     goal_in = _pick_str(args.goal, "goal")
     spec_how_in = _pick_str(args.specified_how, "specified_how")
@@ -1475,14 +1510,34 @@ def cmd_init(args: argparse.Namespace) -> int:
     cases_root = Path(cfg["cases_root"]).expanduser().resolve()
     today = dt.datetime.now().strftime("%Y%m%d")
     case_id = f"{today}-{slug}"
-    case_dir = cases_root / case_id
-    if case_dir.exists():
+    if args.update:
+        # Never guess which day's measurements the caller wants to continue.
+        if args.case:
+            case_dir = Path(args.case).expanduser().absolute()
+        else:
+            matches = sorted(d for d in cases_root.glob("[0-9]" * 8 + "-" + slug) if d.is_dir())
+            if len(matches) > 1:
+                return _err("AMBIGUOUS_CASE", "Multiple cases match: " + ", ".join(d.name for d in matches),
+                            "Pass init --update --case <dir> without a slug.")
+            case_dir = matches[0] if matches else cases_root / case_id
+        if (not case_dir.is_dir() or case_dir.is_symlink() or case_dir.resolve().parent != cases_root
+                or not re.fullmatch(r"[0-9]{8}-[a-z0-9-]+", case_dir.name)
+                or (case_dir / "brief.json").is_symlink()):
+            return _err("MISSING_CASE", "No matching case directory under cases_root.",
+                        "Pass an existing --case directory, or omit --update to create a case.")
+        case_id = case_dir.name
+    else:
+        case_dir = cases_root / case_id
+    if args.update or case_dir.exists():
         brief_path = case_dir / "brief.json"
         if args.update:
             try:
                 existing = _validate_brief_and_gate(brief_path, cfg, require_external_send=False)
             except Exception as exc:
                 return _err("BRIEF_INVALID", f"Existing brief.json is unreadable or invalid: {exc}", "Fix existing brief.json.", 2)
+            if existing["case_id"] != case_id:
+                return _err("CASE_MISMATCH", "Stored case_id differs from the directory name.",
+                            "Select the original case directory.")
             updated = dict(existing)
             if privacy_explicit:
                 updated["privacy_level"] = privacy_explicit
@@ -1533,7 +1588,7 @@ def cmd_init(args: argparse.Namespace) -> int:
 
         if args.reuse_existing and brief_path.is_file():
             try:
-                existing = json.loads(brief_path.read_text(encoding="utf-8"))
+                existing = _validate_brief_and_gate(brief_path, cfg, require_external_send=False)
             except Exception as exc:
                 return _err("BRIEF_INVALID", f"Existing brief.json is unreadable: {exc}", "Fix or remove existing case.", 2)
             mismatches: list[str] = []
@@ -1588,7 +1643,7 @@ def cmd_init(args: argparse.Namespace) -> int:
     if not title_val and not raw_req_in:
         return _err("MISSING_TITLE", "Creating a new case requires --title (or 'title'/'raw_request' in --json-stdin).", "Provide --title.", 2)
 
-    resolved_title = title_val or raw_req_in[:60]
+    resolved_title = title_val or raw_req_in.strip().splitlines()[0][:60]
     raw_req = raw_req_in or resolved_title
     clean_prob = clean_prob_in
     goal_val = goal_in
@@ -1679,8 +1734,9 @@ def cmd_prompt(args: argparse.Namespace) -> int:
 
     effective_blind = bool(args.blind) or source_blind
     if effective_blind:
-        for hw in _detect_blind_hygiene_warnings(clean_brief):
-            _warn(hw)
+        error = _blind_input_error(clean_brief, stripped)
+        if error:
+            return _emit(error, 2)
     worker_brief, resp_lang = _prepare_worker_brief(clean_brief, args.role, effective_blind)
     prompt_text = _build_worker_prompt(
         worker_brief,
@@ -1974,7 +2030,7 @@ def _validate_worker_config(
                     "ok": False,
                     "error_code": "CLI_NOT_FOUND",
                     "message": f"Worker CLI '{wcfg.get('command', 'codex')}' not found on PATH.",
-                    "next_step": "Use Solo subagents, switch to 'openai_compatible_api'/'cli_exec', or run `python scripts/kit.py prompt`.",
+                    "next_step": "Work locally, switch to 'openai_compatible_api'/'cli_exec', or run `python scripts/kit.py prompt`.",
                 },
             )
         return wcfg, cmd_bin, None
@@ -2388,8 +2444,9 @@ def _run_worker_once(
 
     is_blind = bool(blind) or source_blind
     if is_blind:
-        for hw in _detect_blind_hygiene_warnings(clean_brief):
-            _warn(hw)
+        error = _blind_input_error(clean_brief, stripped)
+        if error:
+            return 2, error
     worker_brief, resp_lang = _prepare_worker_brief(clean_brief, role, is_blind)
     blind_tag = "_blind" if is_blind else ""
     job_id = f"{_utc_stamp()}_{role}{blind_tag}_{tier}"
@@ -2783,18 +2840,20 @@ def cmd_checkpoint(args: argparse.Namespace) -> int:
         prev_runs = 0
         recent_notes = []
 
-    eps = max(min_delta, 1e-9)
     if prev_best is None:
         improved = True
         new_best = metric
         delta_vs_best = 0.0
         stall_streak = 0
     else:
-        delta_vs_best = round(metric - prev_best, 6)
-        if direction == "lower":
-            improved = metric < (prev_best - eps)
-        else:
-            improved = metric > (prev_best + eps)
+        # Compare the recorded decimal values, including equality at the
+        # requested minimum. Never round a small improvement away for display.
+        delta = Decimal(str(metric)) - Decimal(str(prev_best))
+        delta_vs_best = float(delta)
+        if not math.isfinite(delta_vs_best):
+            return _err("INVALID_METRIC", "Delta exceeds the numeric range.", "Rescale this wall's units.", 2)
+        gain = -delta if direction == "lower" else delta
+        improved = gain > 0 and gain >= Decimal(str(min_delta))
         if improved:
             new_best = metric
             stall_streak = 0
@@ -2805,9 +2864,9 @@ def cmd_checkpoint(args: argparse.Namespace) -> int:
     wall_target_met = False
     if target is not None:
         if direction == "lower":
-            wall_target_met = metric <= (target + 1e-9)
+            wall_target_met = metric <= target
         else:
-            wall_target_met = metric >= (target - 1e-9)
+            wall_target_met = metric >= target
         if wall_target_met:
             stall_streak = 0
 
@@ -2868,8 +2927,8 @@ def cmd_checkpoint(args: argparse.Namespace) -> int:
             next_step = (
                 f"Binding wall '{wall_raw}' stalled for {stall_streak} consecutive rounds (best={new_best}, latest={metric}). "
                 "STOP solo guessing on this wall; update clean_problem + observed_anomalies (including eliminated approaches in eliminated_attempts + measured metrics, zero file/function names) "
-                f'via `kit.py init --json-stdin --update`, then run `python scripts/kit.py run --case "{case_dir}" --role diverge --blind --with-critic '
-                f"--tier <auto-tier> --critic-tier <auto-critic-tier>` autonomously using ONLY ready_workers ({workers_hint}).{pair_hint}{ask_suffix}"
+                f'via `kit.py init --json-stdin --update --case "{case_dir}"`, then run `python scripts/kit.py run --case "{case_dir}" --role diverge --blind --with-critic '
+                f"--tier <auto-tier> --critic-tier <auto-critic-tier>` within user authorization using ONLY ready_workers ({workers_hint}).{pair_hint}{ask_suffix}"
             )
         elif ext_ok and ask_w:
             action = "consult_ask_user"
@@ -2877,14 +2936,14 @@ def cmd_checkpoint(args: argparse.Namespace) -> int:
             next_step = (
                 f"Binding wall '{wall_raw}' stalled for {stall_streak} consecutive rounds (best={new_best}). "
                 f"All ready workers require explicit confirmation ({ask_hint}); ask the user in 1 line before running `kit.py run`, "
-                f'or use a clean-context subagent / `python scripts/kit.py prompt --case "{case_dir}" --role diverge --blind`.'
+                f'or use an authorized clean-context subagent / `python scripts/kit.py prompt --case "{case_dir}" --role diverge --blind`.'
             )
         else:
             action = "consult_manual_or_subagent"
             consult_due = True
             next_step = (
                 f"Binding wall '{wall_raw}' stalled for {stall_streak} consecutive rounds (best={new_best}; external workers unavailable/blocked for privacy={privacy}). "
-                "STOP solo guessing; delegate divergence + critique to a clean-context subagent with black-box anomalies + eliminated_attempts, "
+                "STOP solo guessing; only if authorized, delegate divergence + critique to a clean-context subagent with black-box anomalies + eliminated_attempts, "
                 f'or run `python scripts/kit.py prompt --case "{case_dir}" --role diverge --blind`.'
             )
     else:
@@ -3006,7 +3065,8 @@ def cmd_run(args: argparse.Namespace) -> int:
                 "ok": False,
                 "error_code": p2.get("error_code", "CRITIC_FAILED"),
                 "message": f"Stage 1 (diverge) succeeded ({div_jid}), but Stage 2 (critic) failed: {p2.get('message', '')}",
-                "next_step": f"Retry critic directly with `--role critic --from-job {div_jid} --tier {critic_tier}`.",
+                "next_step": (p2["next_step"] if p2.get("error_code") == "BLIND_INPUT_INVALID"
+                              else f"Retry critic directly with `--role critic --from-job {div_jid} --tier {critic_tier}`."),
                 "diverge_job_id": div_jid,
                 "diverge_result_path": p1["result_path"],
                 "critic_error": p2,
@@ -3197,10 +3257,11 @@ def build_parser() -> argparse.ArgumentParser:
     sp_doc.set_defaults(func=cmd_doctor)
 
     sp_init = sub.add_parser("init", help="Create, reuse, or update a case in the central cases/ store")
+    sp_init.add_argument("--case", help="Exact case directory under cases_root for --update, instead of --slug")
     sp_init.add_argument("--slug", default="", help="Short lowercase hyphenated slug")
     sp_init.add_argument("--title", default="", help="Case title (required on initial creation unless raw_request set)")
     sp_init.add_argument("--json-stdin", action="store_true", help="Read brief fields from a UTF-8 JSON object on stdin")
-    sp_init.add_argument("--update", action="store_true", help="Update non-empty brief fields of an existing case and preserve logs")
+    sp_init.add_argument("--update", action="store_true", help="Update an existing case by path or unique slug across dates; never create")
     sp_init.add_argument("--raw-request", default="", help="Exact user prompt")
     sp_init.add_argument("--clean-problem", default="", help="Implementation-free black-box problem statement")
     sp_init.add_argument("--goal", default="", help="End outcome that must hold")
@@ -3221,7 +3282,7 @@ def build_parser() -> argparse.ArgumentParser:
     sp_cp.add_argument("--metric", type=float, default=None, help="Comparable numeric measurement on this wall")
     sp_cp.add_argument("--target", type=float, default=None, help="Optional target threshold on this wall (persisted per wall)")
     sp_cp.add_argument("--direction", default="", help="Improvement direction: lower (default) or higher")
-    sp_cp.add_argument("--min-delta", type=float, default=0.0, help="Minimum delta over best_so_far to count as improvement (default: 0.0)")
+    sp_cp.add_argument("--min-delta", type=float, default=0.0, help="Positive gain over best_so_far must reach this minimum (default: 0.0)")
     sp_cp.add_argument("--note", default="", help="Short black-box description of the approach tried in this round")
     sp_cp.add_argument("--all-passed", action="store_true", help="Mark all target gates passed (returns action='done')")
     sp_cp.add_argument("--idempotency-key", default="", help="Optional key to avoid double-counting retried submissions")
@@ -3230,7 +3291,7 @@ def build_parser() -> argparse.ArgumentParser:
     sp_prompt = sub.add_parser("prompt", help="Output a neutral copy-paste prompt block for manual AI use")
     sp_prompt.add_argument("--case", required=True, help="Path to case directory")
     sp_prompt.add_argument("--role", choices=sorted(VALID_ROLES), default="diverge")
-    sp_prompt.add_argument("--blind", action="store_true", help="Mechanically strip raw_request, specified_how & case_id")
+    sp_prompt.add_argument("--blind", action="store_true", help="Hide raw_request, specified_how and case_id; block detected code identifiers")
     sp_prompt.add_argument("--from-job", default="", help="Completed prior job ID (required for critic; inherits --blind)")
     sp_prompt.set_defaults(func=cmd_prompt)
 
@@ -3238,7 +3299,7 @@ def build_parser() -> argparse.ArgumentParser:
     sp_run.add_argument("--case", required=True, help="Path to case directory")
     sp_run.add_argument("--role", choices=sorted(VALID_ROLES), default="diverge")
     sp_run.add_argument("--tier", default="fast", help="Worker key under 'workers' in config (default: fast; any configured name)")
-    sp_run.add_argument("--blind", action="store_true", help="Mechanically strip raw_request, specified_how & case_id")
+    sp_run.add_argument("--blind", action="store_true", help="Hide raw_request, specified_how and case_id; block detected code identifiers")
     sp_run.add_argument("--from-job", default="", help="Completed prior job ID (required for critic; inherits --blind)")
     sp_run.add_argument("--with-critic", action="store_true", help="Run Stage 1 diverge then automatically run stripped Stage 2 critic")
     sp_run.add_argument("--critic-tier", default="", help="Optional worker key override for Stage 2 critic (defaults to --tier)")
@@ -3253,13 +3314,21 @@ def build_parser() -> argparse.ArgumentParser:
     return p
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
     for stream in (sys.stdout, sys.stderr):
         reconf = getattr(stream, "reconfigure", None)
         if callable(reconf):
             reconf(encoding="utf-8", errors="replace")
     parser = build_parser()
-    args = parser.parse_args()
+    argv = list(sys.argv[1:] if argv is None else argv)
+    # Older argparse treats a negative exponent-form value as another option.
+    if argv[:1] == ["checkpoint"]:
+        for i in range(len(argv) - 2, 0, -1):
+            if argv[i] in ("--metric", "--target", "--min-delta") and re.fullmatch(
+                r"-(?:\d+\.?\d*|\.\d+)[eE][+-]?\d+", argv[i + 1]
+            ):
+                argv[i:i + 2] = [f"{argv[i]}={argv[i + 1]}"]
+    args = parser.parse_args(argv)
     return args.func(args)
 
 

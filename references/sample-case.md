@@ -67,4 +67,4 @@
 ---
 
 ## 4. 自動記録ログ（`kit.py` がジョブ結果・封印ハッシュを自動追記）
-- *(この見本ファイルは手動検証時のサンプルです。重い試作の前や、ローカル実測で同じ壁に2ラウンド連続停滞した場合は、`kit.py init --update` 直後に自動許可済みの外部ワーカーで `kit.py run --role diverge --blind --with-critic` を実行し、完了時にこの節へ自動追記されます)*
+- この見本では手動で検証しました。再開時は `kit.py init --update --case "<case_dir>"` に測定結果と変更点を渡します。追加の批評が必要で、送信が許可されている場合だけ `kit.py run --case "<case_dir>" --role diverge --blind --with-critic` に設定済みの担当を指定します。完了すると、この節に結果が追記されます。

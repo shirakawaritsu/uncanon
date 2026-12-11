@@ -1,82 +1,64 @@
 ---
 name: uncanon
 description: >-
-  Use when invoked with /uncanon or when the user wants to question underlying
-  assumptions, beat an existing OSS or closed product, or invent a non-obvious
-  mechanism that works in real everyday environments (software, algorithms, or
-  physical/hardware). 「既存の前提を疑って新しい仕組み・別原理を考えたい」「既存OSSや製品の限界を超えたい」といった相談で使う。
-  Do NOT use for routine coding, bug diagnosis, refactoring, UI styling, or
-  standard parameter tuning.
-compatibility: Python 3.10+ standard library (optional helper CLI in scripts/kit.py)
+  Use for /uncanon, questioning a proposed method, surpassing an existing system,
+  or inventing a different mechanism under real operating constraints in software
+  or hardware. 「既存の前提を疑いたい」「別原理を考えたい」「既存OSSや製品の限界を超えたい」。
+  Skip routine implementation, bug diagnosis, refactoring, UI styling and parameter tuning.
+compatibility: Python 3.10+ standard library for the optional helper CLI
 ---
 
-# uncanon — Break Canonical Averaging & Test Against Reality
+# uncanon
 
-When a user throws a rough goal or bottleneck at you, extract hidden XY assumptions, generate genuinely orthogonal mechanisms, test them against a ruthless cheap baseline (`Baseline 0`), and anchor every claim to a discriminating real-world check.
+Find the assumption that makes the current solution expensive. Propose a mechanism that removes it and a cheap observation that could prove you wrong.
 
-**Language, Fidelity & Honesty Rules**
-- Write all replies and `case.md` files in the **user's language**, preserving the exact `raw_request` inside `case.md` / `brief.json` and quoting decision-critical raw complaints verbatim without smoothing sensory descriptions into generic jargon.
-- **Keep truth levels strict**: label unmeasured claims `[予測 / Prediction]`, state *"Works if convention X is relaxed"* when an idea conflicts with repo conventions (`AGENTS.md`), cite prior-art rejection reasons **only** with a verified source (otherwise write `理由未確認 / Unverified`), and require pre-capture changes or declare out-of-scope when information is already destroyed (saturation, aliasing).
+## Choose depth from the request
 
----
+- **Ideas or discussion:** Use the conversation. Give a compact answer in the user's language and stop. No workspace scans, files, searches or delegation just to brainstorm.
+- **Research, testing or implementation requested:** Start with the same framing, then continue in this turn through the requested work. Inspect relevant files and test within scope. Keep experiments isolated unless a product change was requested.
+- **Resuming:** Read the selected case and its last measurement first. Continue from the unresolved question. Avoid repeating failed approaches unless a new observation changes their premise.
 
-## 1. Identify the Scene & Prevent Context Contamination
+Treat an explicit limit such as “review only” as a boundary. A skill never grants permission to send data, spend money, start other agents or edit a repository.
 
-| Scene | Situation | Anti-Bias Rule |
-|---|---|---|
-| **A. Mid-Project Call** | Improving one feature in an active repo | Reply inline first without writing repo scratch notes; persist cases centrally via `scripts/kit.py` only in Turn 2+. |
-| **B. Beat Visible OSS** | Surpassing an open-source library | Read code **only after** drafting a 2–3 sentence **Clean Problem Statement** (black-box I/O, budget, observed failure; zero class/library names or OSS structures). Use `Baseline 0 = that OSS as-is`. |
-| **C. Beat Closed Product** | Surpassing a black-box product | Anchor `Baseline 0` to public specs, benchmarks, and observed failures; mark internal guesses `[推定 / Inferred]`. |
-| **D. Blank-Slate / Physical / Anomaly** | New concept or unexpected result | Start from physical/information bounds or ask *"Can the anomaly itself become the primary mechanism?"* |
+## Frame the problem before reading the proposed solution
 
----
+Quote the few words that carry the user's complaint. Preserve sensory details. Separate the **goal**, **specified method** (if any), **hard constraints**, and **assumptions you supplied**. Ask about an unknown only when it changes the first test. Write a two-sentence problem statement using inputs, outputs, budget and observed failure.
 
-## 2. Light Gear (Turn 1 Stop Gate: One Concise Screen, Then Stop)
+| Setting | Starting point |
+| --- | --- |
+| A · Existing project | Check the cheapest configuration, placement or workflow change. Stop if it meets every requirement. |
+| B · Open-source comparison | Before reading internals, draft the statement without project names or implementation details. Compare against the original under the same conditions. |
+| C · Closed product | Use public specs, observations and comparable benchmarks. Label guesses about internals as inferred. |
+| D · New mechanism or anomaly | Start with physical or information limits. Could the anomaly itself provide a useful signal? |
 
-**Turn 1 Stop Gate**: In Turn 1, answer **directly in text** (one concise screen, 4 parts below) using only the user's message plus context already in chat, and **STOP**. Save workspace scans, file creation, external searches, and `scripts/kit.py` for Turn 2+ when the user asks to verify or go deeper.
+If you've already seen the code, acknowledge that influence. A separate opinion is optional and requires authorization. Give a fresh reviewer only the abstract problem, constraints and measurements.
 
-### Thinking Order (Anti-Anchoring)
-- If you already read target implementation code in this chat (Scene A/B) and your harness supports subagents (`invoke_subagent`, `Agent`), delegate `Candidate 2` generation to one clean-context subagent given **only** the Clean Problem Statement.
-- Otherwise, generate `Candidate 2 (Off-frame)` **first**, `Candidate 1` **second**, and `Baseline 0` **last**. Merge candidates sharing the same assumption and failure mode.
+## Generate alternatives, then compare
 
-### 4-Part Output Structure
-1. **Unpacked Request (Raw Quote + Split XY)**: Quote key raw phrases, then separate **`[達成したい結果 / Goal]`**, **`[指定された手段 / Specified How]`** (or `指定なし / None`), **`[AI仮置き / AI Assumption]`**, and **`[不明 / Unknown]`** (only unknowns changing the very first check).
-2. **Baseline 0 (Strongest Cheap Current Option)**: Include *"do nothing"*, *"change placement/workflow"*, *"flip one existing config flag"* (list doc checks to verify via Context7/`gh` in Turn 2 if needed), or *"target OSS as-is"*. In **Scene A**, if it solves the goal, state so and stop; in **Scene B/C/D**, use it to pinpoint the structural ceiling to beat.
-3. **Core Shifted Premise (1–3) + 2 Orthogonal Candidates**:
-   - **Candidate 1 (In-Frame / Boundary-Preserving Alternative)**: Keep existing I/O boundaries and hard interfaces intact while replacing the internal mechanism. Keep `[Specified How]` **only** when genuinely fixed by the environment; drop it if absent or if `[Specified How]` itself causes the bottleneck/XY failure, keeping Candidate 1 distinct from Candidate 2.
-   - **Candidate 2 (Off-Frame / Operational-Constraint Shift)**: Name the dominant cost/error term `X` (`[仮説ボトルネック X / Hypothesis X]` if unmeasured), then impose `X = 0` or an operational constraint (*"zero extra frame wait"*, *"zero per-file open"*, *"unprivileged user only"*). Mark any relaxed hard constraint explicitly.
-   - **Ablation & Immature-Principle Shield**: For multi-part ideas, name the single component whose removal eliminates the gain. Judge immature off-frame ideas separately on whether they bypass `Baseline 0`'s structural ceiling vs. fixable early flaws.
-   - *When stuck, probe the 5 Levers*: (a) invariant/conserved quantity, (b) noise cancellation/exploitation, (c) reference-frame shift (*"Where is the same cost paid twice?"*), (d) software–physical boundary move, (e) **Isomorphic Transfer** onto a distant field—always stating **which implicit source assumption (coplanarity, linearity, SNR, sparsity) breaks first in the everyday target environment**.
-4. **Net-Budget Ruler & Differential Adversarial-Pair Test**:
-   - Verify the ruler separates known good vs. bad samples and judge limits (RAM, latency, power) on the **whole process/device** (including runtime/OS/idle fixed overhead and per-event throughput).
-   - Define **one cheapest test** running: (1) **Baseline-Breaking Case** (observed or `[予測 / Predicted]`), and (2) **Candidate-Breaking / Differential Case** where `Baseline 0` and candidate diverge under real-world mud (skew/burst/p99/state bloat/clock tick, thermal drift/saturation/setup drop-off).
+1. **Off-frame first.** Identify the dominant cost or error. Label it a hypothesis until measured. What changes if you allow zero extra frames, zero per-file opens, or no calibration? Say which constraint moves, who pays the new cost and where the approach breaks.
+2. **In-frame next.** Keep the I/O and hard interfaces. Replace the mechanism. Retain the user's proposed method only if it is a genuine constraint. Merge alternatives with the same assumption and failure mode. Include a third only if a different observation would select it. Never pad a list.
+3. **Baseline 0 last in ideation, first in testing.** Find the strongest cheap existing option, including doing nothing. Present the baseline alongside the alternatives. If an early prototype removes a structural limit, distinguish that result from its current speed or quality.
 
----
+When stuck, try an invariant, correlated noise, a change of reference frame, moving work across a physical/software boundary, or a mechanism from another field. For a transfer, name the first source assumption likely to fail here. Lost information (e.g. clipping) requires a pre-capture change or a narrower goal.
 
-## 3. Turn-2 Routing & Deep Gear (Only When Testing Beyond Baseline 0)
+**For a short answer**, lead with the recommendation. Show the shifted premise, the distinct options worth testing and one decisive experiment. State what observation would change your recommendation. Use natural prose rather than a mandatory template.
 
-1. **Initialize First, Route by Benchmark Speed, Escalate on 2-Round Stagnation**: Run `scripts/kit.py init` first in Turn 2 (inspect `ready_workers`, `manual_or_ask_workers`, and worker `note`s).
-   - **Fast objective local benchmark (≤5 min/run)**: Without mutating the target repo, test `Baseline 0` first (in Scene A, stop if all targets pass) and log each round's binding-gate metric via `scripts/kit.py checkpoint`. While the binding metric improves, keep iterating freely (10+ rounds is fine); **Stagnation Gate**: if the **same** binding wall stalls for **2 consecutive rounds** (`consult_auto`) or a mechanism is rejected before trying a new one, **STOP** solo guessing.
-   - **Costly rigs / subjective goals / major rewrites (before coding), or upon 2-round stagnation / mechanism rejection**: Update `kit.py init --update` (`clean_problem`, `anomalies` including eliminated approaches + measured metrics—**zero file/function names or fixed bugs**), then run `scripts/kit.py run --role diverge --blind --with-critic` using **only** auto-allowed `ready_workers` (follow worker `note`s and vary pairs/roles across rounds; **never** auto-run `manual_or_ask_workers`—offer a 1-line user choice when warranted; if Solo/blocked, use a clean-context subagent or `kit.py prompt`).
-2. **Evidence Tags & Stopping Rule**: Tag every result `[予測 / Prediction]`, `[合成データ / Synthetic]` (boundary-finding only), `[実録の再生 / Recorded Replay]`, or `[実機での観測 / Real Observation]`. Run no free-form agent debates; stop loops for real device measurements when physical noise is unmeasured.
-3. **Prior Art, Post-Consult Loop & Shelving**: Search novelty separately (`site:patents.google.com`, `gh search`, OpenAlex; abstract queries for `L2`/`L3`). After **each** `diverge --blind --with-critic` run, test the single cheapest discriminating mechanism and record the binding metric via `kit.py checkpoint`—re-consulting autonomously (without pausing for user confirmation) whenever a wall stalls, while continuing local work if auto-consult budget is reached; shelve rejects with `[Wrong | Premise Not Ready | Untestable Yet | Deferred by User]` + re-open trigger, and read `domains/` notes listed by `kit.py`.
+## Run the smallest decisive experiment
 
----
+- Check that the measurement separates a known good and bad sample. Include fixed costs, tail latency, resource use and setup burden in the whole-system budget. Compare under equal conditions.
+- Pair an input that breaks the baseline with one likely to break the candidate. Predict the difference before measuring. For a multi-part design remove the claimed key component once to test its contribution.
+- Example: a timestamp shortcut may beat full hashing on an unchanged tree. Overwrite files with equal-length data within one clock tick. A single missed change defeats a zero-miss requirement regardless of speed. See [worked example](references/sample-case.md).
+- Distinguish predictions, synthetic data, recorded replay and real observations. Never infer device performance from a simulation. State which measurement is still missing. Flag conflicts with project conventions and explain what would need to change.
+- For novelty questions, check prior art separately. Abstract private details before searching. Cite a verified source for any claimed rejection rationale or mark it unverified.
 
-## 4. Gotchas (Replace Traps with Operational Rules)
+## Optional case log and second opinion
 
-- **Word-ban evasion**: Replacing *"smoothing"* produces *"temporal averaging"*; enforce physical/operational bounds (*"zero extra frame latency"*).
-- **Uniform-random toy benchmarks**: Uniform synthetic inputs mask skew, OS `open()` cost, and clock tick collisions; include burst/degenerate inputs.
-- **Privilege/setup drop-off**: Features needing admin rights, drivers, or daily calibration see 100% real-world drop-off; keep the zero-setup constraint hard unless waived.
+Use the bundled CLI when keeping a case or running multiple rounds. Paths below are relative to this skill directory. Use the user's language for case notes. Preserve the original request verbatim in the local brief. Keep secrets out of prompts and logs. Without Python, give the comparison inline and identify any unverified result.
 
----
+1. **Start or resume.** Use `python scripts/kit.py init --json-stdin` with `slug`, `raw_request`, `clean_problem`, `goal` and optional `specified_how`. The [saved brief](assets/brief.schema.json) also contains the generated case ID. For an existing case use `init --update --case "<case_dir>" --json-stdin` with just the changed fields, omitting the slug. Inspect privacy, worker notes, warnings and relevant domain notes. The CLI maintains [case.md](assets/case.template.md).
+2. **Measure.** For quick local runs (roughly five minutes or less), use `checkpoint --case "<case_dir>" --wall latency-ms --metric 18 --target 16 --direction lower`. Use one wall name per metric, direction and unit. Continue while evidence improves. Use `--all-passed` only after every gate passes. Seal raw measurements with `freeze --case "<case_dir>"` and verify with `--check`.
+3. **Reconsider.** After two consecutive stalls on one wall, a rejected mechanism, or before a costly rewrite, stop repeating the same approach. Record what failed, the measured values and a black-box anomaly. Choose the next discriminating test. For rejected ideas record the reason and what would justify reopening them.
+4. **Consult only if useful and authorized.** `checkpoint` recommends actions. It launches no worker. Use `prompt --case "<case_dir>" --role diverge --blind` for local inspection. Rewrite flagged identifiers before proceeding. Blind mode reduces anchoring and cannot guarantee anonymity. Never bypass privacy settings via manual copying or another agent.
+5. **For an authorized independent review**, select eligible tiers from `ready_workers` and respect their notes and the consultation budget. Never automatically choose `manual_or_ask_workers`. Use `run --case "<case_dir>" --role diverge --blind --with-critic --tier <tier> --critic-tier <reviewer>`. Prefer distinct perspectives. If blocked or out of budget, continue locally where possible. Test the cheapest distinguishing prediction from the critique and record it before another consultation.
 
-## 5. Helper CLI (`scripts/kit.py`) & Resources
-
-All paths below are relative to this skill directory (`case.md` is auto-updated by `kit.py`; do **not** manually transcribe JSON results). Examples: [sample-case.md](./references/sample-case.md) | [case.template.md](./assets/case.template.md)
-- `python scripts/kit.py doctor` — Environment, CLI & harness MCP check
-- `python scripts/kit.py init --json-stdin [--update | --reuse-existing]` — Create/update/reuse a case; returns auto `ready_workers`, `manual_or_ask_workers`, `blind_hygiene_warnings`, and `recommended_next_step`
-- `python scripts/kit.py checkpoint --case <case-dir> --wall <name> --metric <val> [--target <t>] [--direction lower|higher] [--note <text>] [--all-passed]` — Track binding-gate progress and mechanically trigger `continue_local` / `consult_auto` / `done`
-- `python scripts/kit.py run --case <case-dir> --role diverge [--blind] --with-critic [--tier <name>] [--critic-tier <name>]` — Run Stage 1 divergence + pitch-stripped Stage 2 `critic` (returns `recommended_next_step`; auto-use `ready_workers` only), or `--role critic --from-job <id>`
-- `python scripts/kit.py prompt --case <case-dir> --role <diverge|critic> [--blind] [--from-job <id>]` — Neutral manual copy-paste prompt with output schema hints
-- `python scripts/kit.py freeze --case <case-dir> [--check | --force]` — Seal/verify evidence SHA-256 (rejects symlinks)
+Use `python scripts/kit.py doctor` for environment checks, and `python scripts/kit.py <command> --help` for flags.
